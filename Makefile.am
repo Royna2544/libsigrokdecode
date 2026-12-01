@@ -51,6 +51,7 @@ libsigrokdecode_la_SOURCES = \
 	native_jtag.c \
 	native_swd.c \
 	native_can.c \
+	native_parallel.c \
 	error.c \
 	version.c
 

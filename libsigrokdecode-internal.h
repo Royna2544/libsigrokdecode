@@ -180,6 +180,7 @@ SRD_PRIV extern const struct srd_native_decoder srd_native_i2c;
 SRD_PRIV extern const struct srd_native_decoder srd_native_jtag;
 SRD_PRIV extern const struct srd_native_decoder srd_native_swd;
 SRD_PRIV extern const struct srd_native_decoder srd_native_can;
+SRD_PRIV extern const struct srd_native_decoder srd_native_parallel;
 
 SRD_PRIV const struct srd_native_decoder *srd_native_find(
 		const struct srd_decoder *dec);
