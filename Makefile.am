@@ -54,6 +54,7 @@ libsigrokdecode_la_SOURCES = \
 	native_parallel.c \
 	native_onewire_link.c \
 	native_mdio.c \
+	native_i2s.c \
 	error.c \
 	version.c
 
