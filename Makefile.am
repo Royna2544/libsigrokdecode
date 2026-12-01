@@ -53,6 +53,7 @@ libsigrokdecode_la_SOURCES = \
 	native_can.c \
 	native_parallel.c \
 	native_onewire_link.c \
+	native_mdio.c \
 	error.c \
 	version.c
 

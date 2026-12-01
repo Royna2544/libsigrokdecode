@@ -182,6 +182,7 @@ SRD_PRIV extern const struct srd_native_decoder srd_native_swd;
 SRD_PRIV extern const struct srd_native_decoder srd_native_can;
 SRD_PRIV extern const struct srd_native_decoder srd_native_parallel;
 SRD_PRIV extern const struct srd_native_decoder srd_native_onewire_link;
+SRD_PRIV extern const struct srd_native_decoder srd_native_mdio;
 
 SRD_PRIV const struct srd_native_decoder *srd_native_find(
 		const struct srd_decoder *dec);

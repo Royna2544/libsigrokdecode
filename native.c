@@ -46,6 +46,7 @@ static const struct srd_native_decoder *native_decoders[] = {
 	&srd_native_can,
 	&srd_native_parallel,
 	&srd_native_onewire_link,
+	&srd_native_mdio,
 	NULL,
 };
 
