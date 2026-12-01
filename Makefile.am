@@ -50,6 +50,7 @@ libsigrokdecode_la_SOURCES = \
 	native_i2c.c \
 	native_jtag.c \
 	native_swd.c \
+	native_can.c \
 	error.c \
 	version.c
 
