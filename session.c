@@ -326,6 +326,41 @@ SRD_API int srd_session_send_eof(struct srd_session *sess)
  *
  * @since 0.5.1
  */
+/**
+ * Make the decoders stop working on the current sample chunk.
+ *
+ * Unlike srd_session_terminate_reset(), this may be called from another
+ * thread while srd_session_send() runs: that call then returns
+ * SRD_ERR_TERM_REQ soon instead of after the decoders handled the chunk.
+ * Nothing is joined or reset; call srd_session_terminate_reset() afterwards,
+ * once no thread sends to the session any more.
+ *
+ * @param sess The session. Must not be NULL.
+ *
+ * @return SRD_OK upon success, a (negative) error code otherwise.
+ *
+ * @since 0.6.0
+ */
+SRD_API int srd_session_abort(struct srd_session *sess)
+{
+	GSList *d;
+	struct srd_decoder_inst *di;
+
+	if (!sess)
+		return SRD_ERR_ARG;
+
+	for (d = sess->di_list; d; d = d->next) {
+		di = d->data;
+		g_mutex_lock(&di->data_mutex);
+		di->want_wait_terminate = TRUE;
+		g_cond_signal(&di->got_new_samples_cond);
+		g_cond_broadcast(&di->handled_all_samples_cond);
+		g_mutex_unlock(&di->data_mutex);
+	}
+
+	return SRD_OK;
+}
+
 SRD_API int srd_session_terminate_reset(struct srd_session *sess)
 {
 	GSList *d;
