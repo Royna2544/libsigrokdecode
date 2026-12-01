@@ -57,6 +57,7 @@ libsigrokdecode_la_SOURCES = \
 	native_i2s.c \
 	native_spdif.c \
 	native_usb_signalling.c \
+	native_i3c.c \
 	error.c \
 	version.c
 
