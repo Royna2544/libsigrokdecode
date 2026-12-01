@@ -39,6 +39,7 @@
 
 static const struct srd_native_decoder *native_decoders[] = {
 	&srd_native_spi,
+	&srd_native_uart,
 	NULL,
 };
 
@@ -300,6 +301,196 @@ SRD_PRIV uint64_t srd_native_attr_u64(struct srd_decoder_inst *di,
 	PyErr_Clear();
 
 	return value;
+}
+
+/* Float option (Python float; an int is accepted). GIL must be held. */
+SRD_PRIV int srd_native_option_double(struct srd_decoder_inst *di,
+		const char *name, double *value)
+{
+	PyObject *py_opts, *py_val;
+	int ret = SRD_ERR;
+
+	py_opts = PyObject_GetAttrString(di->py_inst, "options");
+	if (py_opts && PyDict_Check(py_opts)) {
+		py_val = PyDict_GetItemString(py_opts, name); /* Borrowed. */
+		if (py_val && (PyFloat_Check(py_val) || PyLong_Check(py_val))) {
+			*value = PyFloat_AsDouble(py_val);
+			ret = PyErr_Occurred() ? SRD_ERR : SRD_OK;
+		}
+	}
+	Py_XDECREF(py_opts);
+	PyErr_Clear();
+
+	return ret;
+}
+
+/* Annotation with several texts (longest first), NULL terminated. */
+SRD_PRIV void srd_native_put_anns(const struct srd_native_output *out,
+		uint64_t ss, uint64_t es, int ann_class, const char *const *texts)
+{
+	struct srd_proto_data pdata;
+	struct srd_proto_data_annotation pda;
+
+	if (!out->cb)
+		return;
+	pda.ann_class = ann_class;
+	pda.ann_text = (char **)texts;
+	pdata.start_sample = ss;
+	pdata.end_sample = es;
+	pdata.pdo = out->pdo;
+	pdata.data = &pda;
+	out->cb->cb(&pdata, out->cb->cb_data);
+}
+
+SRD_PRIV gboolean srd_native_has_channel(const struct srd_decoder_inst *di,
+		int channel)
+{
+	return channel >= 0 && channel < di->dec_num_channels &&
+		di->dec_channelmap[channel] != -1;
+}
+
+/* Like set_skip_condition() in type_decoder.c. */
+static void native_set_skip_condition(struct srd_decoder_inst *di,
+		uint64_t count)
+{
+	struct srd_term *term;
+
+	condition_list_free(di);
+	term = g_malloc(sizeof(*term));
+	term->type = SRD_TERM_SKIP;
+	term->num_samples_to_skip = count;
+	term->num_samples_already_skipped = 0;
+	di->condition_list = g_slist_append(NULL, g_slist_append(NULL, term));
+}
+
+/* Like set_new_condition_list() and create_term_list() in type_decoder.c. */
+static void native_set_conditions(struct srd_decoder_inst *di,
+		const struct srd_native_cond *conds, int num_conds)
+{
+	struct srd_term *term;
+	GSList *term_list;
+	int i, j;
+
+	condition_list_free(di);
+	for (i = 0; i < num_conds; i++) {
+		term_list = NULL;
+		for (j = 0; j < conds[i].num_terms; j++) {
+			const struct srd_native_term *t = &conds[i].terms[j];
+			term = g_malloc(sizeof(*term));
+			term->type = t->type;
+			term->channel = t->channel;
+			term->num_samples_to_skip = (uint64_t)t->skip;
+			term->num_samples_already_skipped = 0;
+			if (t->type == SRD_TERM_SKIP && t->skip < 0)
+				term->type = SRD_TERM_ALWAYS_FALSE;
+			if (t->type != SRD_TERM_SKIP &&
+					(t->channel < 0 || t->channel >= di->dec_num_channels))
+				term->type = SRD_TERM_ALWAYS_FALSE;
+			term_list = g_slist_append(term_list, term);
+		}
+		di->condition_list = g_slist_append(di->condition_list, term_list);
+	}
+}
+
+static void native_current_pins(const struct srd_decoder_inst *di,
+		struct srd_native_wait_result *res)
+{
+	const uint8_t *sample_pos;
+	int i, ch;
+
+	sample_pos = di->inbuf + ((di->abs_cur_samplenum -
+		di->abs_start_samplenum) * di->data_unitsize);
+	for (i = 0; i < di->dec_num_channels && i < SRD_NATIVE_MAX_CHANNELS; i++) {
+		ch = di->dec_channelmap[i];
+		if (ch == -1)
+			res->pins[i] = 0xff; /* Unused optional channel. */
+		else
+			res->pins[i] = (sample_pos[ch / 8] & (1 << (ch % 8))) ? 1 : 0;
+	}
+}
+
+/*
+ * Native counterpart of Decoder.wait() (type_decoder.c), with the same
+ * condition semantics. num_conds == 0 is wait({}): the next sample.
+ * Returns SRD_OK on a match, SRD_NATIVE_EOF when the samples are exhausted
+ * (Python raises EOFError), SRD_ERR_TERM_REQ when termination was requested.
+ * Must be called without the GIL.
+ */
+SRD_PRIV int srd_native_wait(struct srd_decoder_inst *di,
+		const struct srd_native_cond *conds, int num_conds,
+		struct srd_native_wait_result *res)
+{
+	gboolean found_match;
+	uint64_t skip_count;
+	unsigned int i;
+
+	if (di->dec_num_channels > SRD_NATIVE_MAX_CHANNELS)
+		return SRD_ERR_ARG;
+
+	g_mutex_lock(&di->data_mutex);
+	if (di->want_wait_terminate) {
+		g_mutex_unlock(&di->data_mutex);
+		return SRD_ERR_TERM_REQ;
+	}
+	g_mutex_unlock(&di->data_mutex);
+
+	if (num_conds == 0) {
+		/* Next sample; don't skip sample number 0. */
+		if (di->abs_cur_samplenum)
+			skip_count = 1;
+		else if (!di->condition_list)
+			skip_count = 0;
+		else
+			skip_count = 1;
+		native_set_skip_condition(di, skip_count);
+	} else {
+		native_set_conditions(di, conds, num_conds);
+	}
+
+	while (1) {
+		g_mutex_lock(&di->data_mutex);
+		while (!di->got_new_samples && !di->want_wait_terminate)
+			g_cond_wait(&di->got_new_samples_cond, &di->data_mutex);
+
+		found_match = FALSE;
+		(void)process_samples_until_condition_match(di, &found_match);
+
+		if (found_match) {
+			res->samplenum = di->abs_cur_samplenum;
+			res->matched = 0;
+			res->have_matched = FALSE;
+			if (di->match_array && di->match_array->len > 0) {
+				res->have_matched = TRUE;
+				for (i = 0; i < di->match_array->len && i < 32; i++)
+					if (di->match_array->data[i])
+						res->matched |= 1u << i;
+				match_array_free(di);
+			}
+			native_current_pins(di, res);
+			g_mutex_unlock(&di->data_mutex);
+			return SRD_OK;
+		}
+
+		/* No match, reset state for the next chunk. */
+		di->got_new_samples = FALSE;
+		di->handled_all_samples = TRUE;
+		di->abs_start_samplenum = 0;
+		di->abs_end_samplenum = 0;
+		di->inbuf = NULL;
+		di->inbuflen = 0;
+		g_cond_signal(&di->handled_all_samples_cond);
+
+		if (di->communicate_eof) {
+			res->samplenum = di->abs_cur_samplenum;
+			g_mutex_unlock(&di->data_mutex);
+			return SRD_NATIVE_EOF;
+		}
+		if (di->want_wait_terminate) {
+			g_mutex_unlock(&di->data_mutex);
+			return SRD_ERR_TERM_REQ;
+		}
+		g_mutex_unlock(&di->data_mutex);
+	}
 }
 
 /** @endcond */

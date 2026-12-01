@@ -175,6 +175,7 @@ struct srd_native_output {
 };
 
 SRD_PRIV extern const struct srd_native_decoder srd_native_spi;
+SRD_PRIV extern const struct srd_native_decoder srd_native_uart;
 
 SRD_PRIV const struct srd_native_decoder *srd_native_find(
 		const struct srd_decoder *dec);
@@ -202,6 +203,44 @@ SRD_PRIV char *srd_native_option_str(struct srd_decoder_inst *di,
 		const char *name);
 SRD_PRIV uint64_t srd_native_attr_u64(struct srd_decoder_inst *di,
 		const char *name);
+SRD_PRIV int srd_native_option_double(struct srd_decoder_inst *di,
+		const char *name, double *value);
+SRD_PRIV void srd_native_put_anns(const struct srd_native_output *out,
+		uint64_t ss, uint64_t es, int ann_class, const char *const *texts);
+
+/** One term of a native wait() condition, like one dict item in Python. */
+struct srd_native_term {
+	int type;        /* SRD_TERM_HIGH ... SRD_TERM_SKIP */
+	int channel;     /* Decoder channel index (pin terms). */
+	int64_t skip;    /* Samples to skip (SRD_TERM_SKIP); < 0 never matches. */
+};
+
+/** A native wait() condition: all terms must match (one dict in Python). */
+#define SRD_NATIVE_MAX_TERMS 8
+struct srd_native_cond {
+	int num_terms;
+	struct srd_native_term terms[SRD_NATIVE_MAX_TERMS];
+};
+
+#define SRD_NATIVE_MAX_CHANNELS 32
+
+/** Result of srd_native_wait(), like self.samplenum and self.matched. */
+struct srd_native_wait_result {
+	uint64_t samplenum;
+	uint32_t matched;  /* Bit i: condition i matched. */
+	gboolean have_matched; /* FALSE where Python's self.matched is None. */
+	/* Pin values per decoder channel: 0, 1, or 0xff (not connected). */
+	uint8_t pins[SRD_NATIVE_MAX_CHANNELS];
+};
+
+/* srd_native_wait() return values besides SRD_OK. */
+#define SRD_NATIVE_EOF 2 /* Python: EOFError from wait() */
+
+SRD_PRIV int srd_native_wait(struct srd_decoder_inst *di,
+		const struct srd_native_cond *conds, int num_conds,
+		struct srd_native_wait_result *res);
+SRD_PRIV gboolean srd_native_has_channel(const struct srd_decoder_inst *di,
+		int channel);
 
 /* exception.c */
 #if defined(G_OS_WIN32) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 4))
