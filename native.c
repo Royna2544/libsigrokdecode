@@ -49,6 +49,7 @@ static const struct srd_native_decoder *native_decoders[] = {
 	&srd_native_mdio,
 	&srd_native_i2s,
 	&srd_native_spdif,
+	&srd_native_usb_signalling,
 	NULL,
 };
 
