@@ -47,6 +47,7 @@ libsigrokdecode_la_SOURCES = \
 	native.c \
 	native_spi.c \
 	native_uart.c \
+	native_i2c.c \
 	error.c \
 	version.c
 

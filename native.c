@@ -40,6 +40,7 @@
 static const struct srd_native_decoder *native_decoders[] = {
 	&srd_native_spi,
 	&srd_native_uart,
+	&srd_native_i2c,
 	NULL,
 };
 
