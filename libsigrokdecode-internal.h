@@ -142,6 +142,67 @@ SRD_PRIV int py_str_as_str(PyObject *py_str, char **outstr);
 SRD_PRIV int py_strseq_to_char(PyObject *py_strseq, char ***out_strv);
 SRD_PRIV GVariant *py_obj_to_variant(PyObject *py_obj);
 
+/* native.c */
+
+/** Native decode() return value: use the Python decode() instead. */
+#define SRD_NATIVE_FALLBACK 1
+
+/** A native (C) implementation of a decoder's decode() method. */
+struct srd_native_decoder {
+	/** ID of the Python decoder whose decode() this replaces. */
+	const char *id;
+	/**
+	 * Runs on the instance's worker thread, without the GIL, until EOF
+	 * or termination. Returns SRD_OK, SRD_NATIVE_FALLBACK to run the Python
+	 * decode() instead (unsupported options; before consuming samples),
+	 * or another error.
+	 */
+	int (*decode)(struct srd_decoder_inst *di);
+};
+
+/** A chunk of samples, see srd_native_chunk_get(). */
+struct srd_native_chunk {
+	const uint8_t *inbuf;
+	uint64_t start; /* Absolute sample number of inbuf[0]. */
+	uint64_t end;   /* Absolute sample number after the last sample. */
+	int unitsize;
+};
+
+/** An output registered by the decoder's start() method. */
+struct srd_native_output {
+	struct srd_pd_output *pdo;
+	struct srd_pd_callback *cb; /* Frontend callback, or NULL. */
+};
+
+SRD_PRIV extern const struct srd_native_decoder srd_native_spi;
+
+SRD_PRIV const struct srd_native_decoder *srd_native_find(
+		const struct srd_decoder *dec);
+SRD_PRIV gboolean srd_native_chunk_get(struct srd_decoder_inst *di,
+		struct srd_native_chunk *chunk);
+SRD_PRIV void srd_native_chunk_done(struct srd_decoder_inst *di);
+SRD_PRIV gboolean srd_native_terminating(struct srd_decoder_inst *di);
+SRD_PRIV int srd_native_output_init(struct srd_decoder_inst *di,
+		struct srd_native_output *out, const char *attr);
+SRD_PRIV void srd_native_put_ann(const struct srd_native_output *out,
+		uint64_t ss, uint64_t es, int ann_class, const char *text);
+SRD_PRIV void srd_native_put_binary(const struct srd_native_output *out,
+		uint64_t ss, uint64_t es, int bin_class,
+		const uint8_t *data, uint64_t size);
+SRD_PRIV void srd_native_put_meta_int(const struct srd_native_output *out,
+		uint64_t ss, uint64_t es, int64_t value);
+SRD_PRIV gboolean srd_native_python_wanted(const struct srd_decoder_inst *di,
+		const struct srd_native_output *out);
+SRD_PRIV void srd_native_put_python(struct srd_decoder_inst *di,
+		const struct srd_native_output *out,
+		uint64_t ss, uint64_t es, PyObject *py_data);
+SRD_PRIV int srd_native_option_int(struct srd_decoder_inst *di,
+		const char *name, int64_t *value);
+SRD_PRIV char *srd_native_option_str(struct srd_decoder_inst *di,
+		const char *name);
+SRD_PRIV uint64_t srd_native_attr_u64(struct srd_decoder_inst *di,
+		const char *name);
+
 /* exception.c */
 #if defined(G_OS_WIN32) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 4))
 /*

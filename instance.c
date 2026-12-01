@@ -1041,6 +1041,9 @@ static gpointer di_thread(gpointer data)
 	struct srd_decoder_inst *di;
 	int wanted_term;
 	PyGILState_STATE gstate;
+	const struct srd_native_decoder *native;
+	PyThreadState *thread_state;
+	int native_ret;
 
 	if (!data)
 		return NULL;
@@ -1051,14 +1054,42 @@ static gpointer di_thread(gpointer data)
 
 	gstate = PyGILState_Ensure();
 
+	Py_INCREF(di->py_inst);
+	py_res = NULL;
+	native = srd_native_find(di->decoder);
+	if (native) {
+		/* Native decode() runs without the GIL. */
+		srd_dbg("%s: Calling native decode().", di->inst_id);
+		thread_state = PyEval_SaveThread();
+		native_ret = native->decode(di);
+		PyEval_RestoreThread(thread_state);
+		srd_dbg("%s: native decode() terminated (%d).", di->inst_id,
+			native_ret);
+		if (native_ret == SRD_NATIVE_FALLBACK) {
+			srd_dbg("%s: options not supported natively, using "
+				"the Python decode().", di->inst_id);
+			native = NULL;
+		} else if (native_ret == SRD_OK) {
+			py_res = Py_None;
+			Py_INCREF(py_res);
+		} else {
+			/* Have the Python error path below skip the trace. */
+			g_mutex_lock(&di->data_mutex);
+			di->want_wait_terminate = TRUE;
+			g_mutex_unlock(&di->data_mutex);
+			di->decoder_state = SRD_ERR;
+		}
+	}
+
 	/*
 	 * Call self.decode(). Only returns if the PD throws an exception.
 	 * "Regular" termination of the decode() method is not expected.
 	 */
-	Py_INCREF(di->py_inst);
-	srd_dbg("%s: Calling decode().", di->inst_id);
-	py_res = PyObject_CallMethod(di->py_inst, "decode", NULL);
-	srd_dbg("%s: decode() terminated.", di->inst_id);
+	if (!native) {
+		srd_dbg("%s: Calling decode().", di->inst_id);
+		py_res = PyObject_CallMethod(di->py_inst, "decode", NULL);
+		srd_dbg("%s: decode() terminated.", di->inst_id);
+	}
 
 	/*
 	 * Termination with an EOFError exception is accepted to simplify

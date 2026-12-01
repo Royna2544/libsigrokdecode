@@ -44,6 +44,8 @@ libsigrokdecode_la_SOURCES = \
 	exception.c \
 	module_sigrokdecode.c \
 	type_decoder.c \
+	native.c \
+	native_spi.c \
 	error.c \
 	version.c
 
