@@ -569,7 +569,7 @@ class Decoder(srd.Decoder):
 
             #  Preface CRC (PCRC)
             elif bitnum == 56:
-                pcrc = bitpack_msb(self.bits[45:58])
+                pcrc = bitpack_msb(self.bits[44:57])
 
                 self.putb([27, ['Preface CRC-13: 0x%04x' % pcrc,
                                 'PCRC-13: 0x%04x' % pcrc, 'PCRC-13']])
@@ -580,7 +580,7 @@ class Decoder(srd.Decoder):
 
             # Virtual CAN network channel identifier (VCID)
             elif bitnum == 64:
-                vcid = bitpack_msb(self.bits[58:65])
+                vcid = bitpack_msb(self.bits[57:65])
 
                 self.putb([28, ['Virtual CAN network channel identifier: 0x%02X (%d)' % (vcid, vcid),
                                 'VCID: 0x%02X (%d)' % (vcid, vcid), 'VCID']])
