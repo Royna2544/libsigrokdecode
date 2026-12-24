@@ -1370,8 +1370,12 @@ SRD_PRIV int srd_inst_send_eof(struct srd_decoder_inst *di)
 	di->inbuflen = 0;
 	di->got_new_samples = TRUE;
 	di->handled_all_samples = FALSE;
+	/*
+	 * After an abort, the decode() method only needs to end. What it ends
+	 * with is not an error then.
+	 */
+	di->communicate_eof = !di->want_wait_terminate;
 	di->want_wait_terminate = TRUE;
-	di->communicate_eof = TRUE;
 	g_cond_signal(&di->got_new_samples_cond);
 	g_mutex_unlock(&di->data_mutex);
 
