@@ -259,8 +259,10 @@ class Decoder(srd.Decoder):
         cur_bit = len(self.bits) - 1
 
         # Bit stuffing is not applied to the CRC delimiter, ACK field,
-        # or End-of-Frame (EOF) field:
-        if cur_bit > self.crc_start + self.crc_len - 1:
+        # or End-of-Frame (EOF) field. In classic CAN frames, a stuff bit can
+        # still follow the last bit of the CRC sequence.
+        last_stuffed_bit = self.crc_start + self.crc_len - (1 if self.fd else 0)
+        if cur_bit > last_stuffed_bit:
             self.last_bit_was_stuff_bit = False
             return False
 
