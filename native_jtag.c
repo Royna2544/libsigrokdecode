@@ -63,7 +63,7 @@ struct jtag {
 	struct srd_native_output out_python, out_ann;
 	gboolean want_python;
 	int64_t samplenum;
-	enum st state, oldstate;
+	enum st state, oldstate, oldoldstate;
 	struct bits tdi, tdo;
 	int64_t ss_item, es_item, ss_bitstring, es_bitstring;
 	gboolean first, first_bit;
@@ -93,9 +93,14 @@ static enum st next_state(enum st s, int tms)
 	return s;
 }
 
-static gboolean is_shift_or_exit1(enum st s)
+static gboolean is_shift(enum st s)
 {
-	return s == SHIFT_DR || s == SHIFT_IR || s == EXIT1_DR || s == EXIT1_IR;
+	return s == SHIFT_DR || s == SHIFT_IR;
+}
+
+static gboolean is_exit1(enum st s)
+{
+	return s == EXIT1_DR || s == EXIT1_IR;
 }
 
 static void put_ann(struct jtag *j, int64_t ss, int64_t es, int cls,
@@ -190,6 +195,7 @@ static void handle_rising_tck_edge(struct jtag *j, const uint8_t *pins)
 	const int tdi = pins[CH_TDI], tdo = pins[CH_TDO], tms = pins[CH_TMS];
 	const char *name;
 
+	j->oldoldstate = j->oldstate;
 	j->oldstate = j->state;
 	j->state = next_state(j->state, tms);
 
@@ -209,7 +215,9 @@ static void handle_rising_tck_edge(struct jtag *j, const uint8_t *pins)
 		}
 	}
 
-	if (is_shift_or_exit1(j->oldstate)) {
+	/* EXIT1-xR only ends the last bit when it was entered from SHIFT-xR. */
+	if (is_shift(j->oldstate) ||
+			(is_exit1(j->oldstate) && is_shift(j->oldoldstate))) {
 		if (j->first_bit) {
 			j->ss_bitstring = j->samplenum;
 			j->first_bit = FALSE;
@@ -257,7 +265,7 @@ static int jtag_decode(struct srd_decoder_inst *di)
 
 	memset(&j, 0, sizeof(j));
 	j.di = di;
-	j.state = RUN_TEST_IDLE;
+	j.state = j.oldstate = RUN_TEST_IDLE;
 	j.first = TRUE;
 	j.first_bit = TRUE;
 

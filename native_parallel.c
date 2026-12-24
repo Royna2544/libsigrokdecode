@@ -18,9 +18,8 @@
 /*
  * Native decode() of the 'parallel' decoder (decoders/parallel/pd.py),
  * with the same outputs in the same order, including the flush of the
- * pending item at the end of the samples. An item above 255 stops the
- * decoder after its annotation, like pd.py's to_bytes() OverflowError.
- * Words wider than 64 bits use the Python decoder.
+ * pending item at the end of the samples. Words wider than 64 bits use
+ * the Python decoder.
  */
 
 #include <config.h>
@@ -53,7 +52,6 @@ struct par {
 	int64_t pend_ss;
 	uint64_t pend_data;
 	GArray *word_items; /* struct word_item */
-	gboolean failed;
 };
 
 static void put_ann(struct par *p, int64_t ss, int64_t es, int cls,
@@ -124,7 +122,8 @@ static void handle_bits(struct par *p, int64_t now, gboolean have_item,
 	char text[24];
 	const char *texts[2] = { text, NULL };
 	PyGILState_STATE gs;
-	uint8_t byte;
+	uint8_t bytes[sizeof(uint64_t)];
+	int i, num_bytes;
 
 	if (p->have_pend) {
 		const int64_t ss = p->pend_ss, es = now;
@@ -139,16 +138,12 @@ static void handle_bits(struct par *p, int64_t now, gboolean have_item,
 					(unsigned long long)data, bus_width));
 			PyGILState_Release(gs);
 		}
-		if (data > 255) {
-			/* data.to_bytes(1, ...) raises OverflowError in pd.py. */
-			srd_err("%s: OverflowError: int too big to convert.",
-				p->di->inst_id);
-			p->failed = TRUE;
-			return;
-		}
-		byte = (uint8_t)data;
+		/* Big-endian, as many bytes as the bus width takes. */
+		num_bytes = (bus_width + 7) / 8;
+		for (i = 0; i < num_bytes; i++)
+			bytes[i] = (uint8_t)(data >> (8 * (num_bytes - 1 - i)));
 		srd_native_put_binary(&p->out_binary, (uint64_t)ss, (uint64_t)es,
-			0, &byte, 1);
+			0, bytes, num_bytes);
 	}
 	if (have_item) {
 		p->have_pend = TRUE;
@@ -260,7 +255,7 @@ static int parallel_decode(struct srd_decoder_inst *di)
 
 	p.word_items = g_array_new(FALSE, FALSE, sizeof(struct word_item));
 
-	while (!p.failed) {
+	while (TRUE) {
 		gboolean clock_hit, data_hit = FALSE, reset_hit;
 		ret = srd_native_wait(di, conds, n, &res);
 		if (ret == SRD_NATIVE_EOF) {
@@ -280,8 +275,6 @@ static int parallel_decode(struct srd_decoder_inst *di)
 			in_reset = res.pins[PIN_RESET] == reset_active;
 			if (in_reset) {
 				handle_bits(&p, (int64_t)res.samplenum, FALSE, 0, num_item_bits);
-				if (p.failed)
-					break;
 				flush_word(&p, num_item_bits);
 			}
 		}
@@ -299,7 +292,7 @@ static int parallel_decode(struct srd_decoder_inst *di)
 	}
 
 	g_array_free(p.word_items, TRUE);
-	return p.failed ? SRD_ERR : SRD_OK;
+	return SRD_OK;
 }
 
 SRD_PRIV const struct srd_native_decoder srd_native_parallel = {

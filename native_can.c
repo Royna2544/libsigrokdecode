@@ -273,6 +273,7 @@ static int data_chain(struct can *c, int can_rx, int64_t bitnum,
 		gboolean check_dlc)
 {
 	char t0[48], t1[24];
+	gboolean remote;
 
 	if (bitnum == c->dlc_start) {
 		c->ss_block = c->samplenum;
@@ -281,7 +282,10 @@ static int data_chain(struct can *c, int can_rx, int64_t bitnum,
 		snprintf(t0, sizeof(t0), "Data length code: %d", c->dlc);
 		snprintf(t1, sizeof(t1), "DLC: %d", c->dlc);
 		putb(c, ANN_DLC, TEXTS(t0, t1, "DLC"));
-		c->last_databit = c->dlc_start + 3 + (dlc_len[c->dlc] * 8);
+		/* Classic CAN remote frames have no data field (ISO 11898-1). */
+		remote = !c->fd && c->rtr_type && strcmp(c->rtr_type, "remote") == 0;
+		c->last_databit = c->dlc_start + 3 +
+			(remote ? 0 : dlc_len[c->dlc] * 8);
 		if (check_dlc && c->dlc > 8 && !c->fd)
 			putb(c, ANN_WARNING, TEXTS("Data length code (DLC) > 8 is not allowed"));
 	} else if (bitnum >= c->dlc_start + 4 && bitnum < c->last_databit) {
