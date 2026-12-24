@@ -66,7 +66,7 @@ struct jtag {
 	enum st state, oldstate, oldoldstate;
 	struct bits tdi, tdo;
 	int64_t ss_item, es_item, ss_bitstring, es_bitstring;
-	gboolean first, first_bit;
+	gboolean first, first_bit, shift_ended;
 	GString *text, *bin;
 };
 
@@ -221,6 +221,15 @@ static void handle_rising_tck_edge(struct jtag *j, const uint8_t *pins)
 		if (j->first_bit) {
 			j->ss_bitstring = j->samplenum;
 			j->first_bit = FALSE;
+		} else if (j->shift_ended) {
+			/*
+			 * The scan continues after PAUSE-xR. The value taken in
+			 * EXIT1-xR only ended the last bit before the pause.
+			 */
+			g_array_set_size(j->tdi.val, j->tdi.val->len - 1);
+			g_array_set_size(j->tdi.pos, j->tdi.pos->len - 1);
+			g_array_set_size(j->tdo.val, j->tdo.val->len - 1);
+			g_array_set_size(j->tdo.pos, j->tdo.pos->len - 1);
 		} else {
 			bit[0] = g_array_index(j->tdi.val, char, j->tdi.val->len - 1);
 			put_ann(j, j->ss_item, j->es_item, ANN_BIT_TDI, bit);
@@ -231,6 +240,7 @@ static void handle_rising_tck_edge(struct jtag *j, const uint8_t *pins)
 			g_array_index(j->tdo.pos, struct span, j->tdo.pos->len - 1).es =
 				j->samplenum;
 		}
+		j->shift_ended = is_exit1(j->oldstate);
 		append_bit(j, &j->tdi, tdi);
 		append_bit(j, &j->tdo, tdo);
 	}
@@ -238,12 +248,15 @@ static void handle_rising_tck_edge(struct jtag *j, const uint8_t *pins)
 	if (j->state == UPDATE_DR || j->state == UPDATE_IR) {
 		name = j->state == UPDATE_DR ? "DR" : "IR";
 		j->es_bitstring = j->samplenum;
+		if (j->first_bit) /* Nothing was shifted. */
+			j->ss_bitstring = j->samplenum;
 		put_bitstring(j, &j->tdi, j->state == UPDATE_DR ? "DR TDI" : "IR TDI",
 			ANN_BITSTRING_TDI);
 		put_bitstring(j, &j->tdo, j->state == UPDATE_DR ? "DR TDO" : "IR TDO",
 			ANN_BITSTRING_TDO);
 		(void)name;
 		j->first_bit = TRUE;
+		j->shift_ended = FALSE;
 		j->ss_bitstring = j->samplenum;
 	}
 

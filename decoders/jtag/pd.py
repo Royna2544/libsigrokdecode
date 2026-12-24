@@ -102,6 +102,7 @@ class Decoder(srd.Decoder):
         self.saved_item = None
         self.first = True
         self.first_bit = True
+        self.shift_ended = False
 
     def start(self):
         self.out_python = self.register(srd.OUTPUT_PYTHON)
@@ -185,12 +186,21 @@ class Decoder(srd.Decoder):
             if self.first_bit:
                 self.ss_bitstring = self.samplenum
                 self.first_bit = False
+            elif self.shift_ended:
+                # The scan continues after PAUSE-*. The value taken in EXIT1-*
+                # only ended the last bit before the pause, it isn't a bit.
+                self.bits_tdi.pop()
+                self.bits_tdo.pop()
+                self.bits_samplenums_tdi.pop()
+                self.bits_samplenums_tdo.pop()
             else:
                 self.putx([16, [str(self.bits_tdi[-1])]])
                 self.putx([17, [str(self.bits_tdo[-1])]])
                 # Use self.samplenum as ES of the previous bit.
                 self.bits_samplenums_tdi[-1][1] = self.samplenum
                 self.bits_samplenums_tdo[-1][1] = self.samplenum
+
+            self.shift_ended = self.oldstate.value.startswith('EXIT1-')
 
             self.bits_tdi.append(tdi)
             self.bits_tdo.append(tdo)
@@ -203,6 +213,9 @@ class Decoder(srd.Decoder):
         if self.state.value.startswith('UPDATE-'):
 
             self.es_bitstring = self.samplenum
+            if self.first_bit:
+                # Nothing was shifted: CAPTURE-*, EXIT1-*, UPDATE-*.
+                self.ss_bitstring = self.samplenum
 
             t = self.state.value[-2:] + ' TDI'
             self.bits_tdi.reverse()
@@ -227,6 +240,7 @@ class Decoder(srd.Decoder):
             self.bits_samplenums_tdo = []
 
             self.first_bit = True
+            self.shift_ended = False
 
             self.ss_bitstring = self.samplenum
 
